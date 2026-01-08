@@ -1,14 +1,13 @@
-from sqlalchemy import create_engine, Column, Integer, String, Float, Text, DateTime, Boolean, Index, UniqueConstraint
+from sqlalchemy import create_engine, Column, Integer, String, Float, Text, DateTime, Boolean, Index, UniqueConstraint, JSON
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.pool import QueuePool
 from datetime import datetime
 from app.core.config import DATABASE_URL
 
-# For MySQL, ensure the connection string uses pymysql
-if DATABASE_URL and "mysql" in DATABASE_URL:
-    # Replace mysql:// with mysql+pymysql://
-    if not "mysql+pymysql" in DATABASE_URL:
-        DATABASE_URL = DATABASE_URL.replace("mysql://", "mysql+pymysql://")
+# For PostgreSQL, ensure the connection string uses psycopg2
+if DATABASE_URL and "postgresql" in DATABASE_URL:
+    if not "postgresql+psycopg2" in DATABASE_URL and not "postgresql+asyncpg" in DATABASE_URL:
+        DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://")
 
 engine = create_engine(
     DATABASE_URL,
@@ -16,7 +15,7 @@ engine = create_engine(
     pool_size=5,
     max_overflow=10,
     pool_pre_ping=True,
-    pool_recycle=3600,  # Recycle connections after 1 hour
+    pool_recycle=3600,
     echo=False  
 )
 
@@ -24,6 +23,7 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 Base = declarative_base()
 
 def get_db():
+    """Database session generator for dependency injection"""
     db = SessionLocal()
     try:
         yield db
@@ -31,6 +31,7 @@ def get_db():
         db.close()
 
 class Company(Base):
+    """Company model for multi-tenant support"""
     __tablename__ = "companies"
     
     id = Column(Integer, primary_key=True, index=True)
@@ -43,6 +44,7 @@ class Company(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 class Ticket(Base):
+    """Ticket model for storing support/service tickets"""
     __tablename__ = "tickets"
     
     id = Column(Integer, primary_key=True, index=True)
@@ -92,6 +94,78 @@ class Ticket(Base):
         UniqueConstraint('company_id', 'ticket_id', name='uq_company_ticket'),
     )
 
+class ReportSchedule(Base):
+    """Report scheduling configuration for companies"""
+    __tablename__ = "report_schedules"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, nullable=False, index=True)
+    
+    # Report configuration
+    report_name = Column(String(255), nullable=False)
+    report_type = Column(String(100), nullable=False)  # daily, weekly, monthly, custom
+    
+    # Schedule configuration
+    schedule_type = Column(String(50), nullable=False)  # cron, interval
+    cron_expression = Column(String(100), nullable=True)  # For cron-based schedules
+    interval_minutes = Column(Integer, nullable=True)  # For interval-based schedules
+    
+    # Recipients
+    recipients = Column(JSON, nullable=False)  # List of email addresses
+    cc_recipients = Column(JSON, nullable=True)  # CC recipients
+    
+    # Report filters (stored as JSON)
+    filters = Column(JSON, nullable=True)  # Date ranges, status filters, etc.
+    
+    # Email configuration
+    email_subject = Column(String(500), nullable=False)
+    email_body = Column(Text, nullable=True)
+    
+    # Status
+    is_active = Column(Boolean, default=True, index=True)
+    last_run = Column(DateTime, nullable=True)
+    next_run = Column(DateTime, nullable=True, index=True)
+    
+    # Metadata
+    created_by = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    __table_args__ = (
+        Index('idx_company_active', 'company_id', 'is_active'),
+        Index('idx_next_run', 'next_run', 'is_active'),
+    )
+
+class ReportExecution(Base):
+    """Track report execution history"""
+    __tablename__ = "report_executions"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    schedule_id = Column(Integer, nullable=False, index=True)
+    company_id = Column(Integer, nullable=False, index=True)
+    
+    # Execution details
+    execution_time = Column(DateTime, default=datetime.utcnow, index=True)
+    status = Column(String(50), nullable=False)  # success, failed, processing
+    
+    # Results
+    records_processed = Column(Integer, default=0)
+    file_path = Column(String(500), nullable=True)
+    file_size = Column(Integer, nullable=True)  # Size in bytes
+    
+    # Error handling
+    error_message = Column(Text, nullable=True)
+    
+    # Email delivery
+    email_sent = Column(Boolean, default=False)
+    email_sent_at = Column(DateTime, nullable=True)
+    
+    __table_args__ = (
+        Index('idx_schedule_execution', 'schedule_id', 'execution_time'),
+        Index('idx_company_execution', 'company_id', 'execution_time'),
+    )
+    
+
+
 def init_db():
-    """Initialize database tables"""
     Base.metadata.create_all(bind=engine)
