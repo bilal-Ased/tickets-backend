@@ -6,5 +6,6 @@ __pycache__/
 *.db
 *.log
 .env
+venv
 .vscode/
 .idea/

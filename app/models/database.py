@@ -1,8 +1,11 @@
-from sqlalchemy import create_engine, Column, Integer, String, Float, Text, DateTime, Boolean, Index, UniqueConstraint, JSON
+from sqlalchemy import UUID, create_engine, Column, TIMESTAMP,ForeignKey,Integer, String, Float, Text, DateTime,func,Boolean, Index, UniqueConstraint, JSON
 from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy.orm import relationship
 from sqlalchemy.pool import QueuePool
-from datetime import datetime
+from datetime import datetime,timezone
 from app.core.config import DATABASE_URL
+import uuid
+from contextlib import contextmanager
 
 # For PostgreSQL, ensure the connection string uses psycopg2
 if DATABASE_URL and "postgresql" in DATABASE_URL:
@@ -29,6 +32,22 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+@contextmanager
+def db_connection():
+    """Context manager for database session"""
+    db = next(get_db())
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+
+
+
+
 
 class Company(Base):
     """Company model for multi-tenant support"""
@@ -165,6 +184,69 @@ class ReportExecution(Base):
         Index('idx_company_execution', 'company_id', 'execution_time'),
     )
     
+    # users table 
+class User(Base):
+        """User model for authentication and authorization"""
+        __tablename__ = "users"
+        
+        id = Column(Integer, primary_key=True, index=True)
+        uid=Column(UUID(as_uuid=True),unique=True,default=uuid.uuid4,nullable=False,index=True)
+        email = Column(String, unique=True,index=True)
+        password = Column(String)
+        is_active = Column(Boolean, default=True)
+        created_at = Column(TIMESTAMP(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now(), nullable=False) # timezone = True ensures that the column is timezone-aware. # lambda function, ensures that a new timestamp is generated each time a record is created or updated.
+        updated_at = Column(TIMESTAMP(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), server_default=func.now(), nullable=False)
+        role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
+
+    
+        role = relationship("Role", back_populates="users", foreign_keys=[role_id])
+
+
+class Role(Base):
+        """Role model for user roles and permissions"""
+        __tablename__ = "roles"
+        
+        id = Column(Integer, primary_key=True, index=True)
+        uid =Column(UUID(as_uuid=True),unique=True,default=uuid.uuid4,nullable=False,index=True)
+        name = Column(String, unique=True, index=True)       
+        created_at = Column(TIMESTAMP(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now(), nullable=False) # timezone = True ensures that the column is timezone-aware. # lambda function, ensures that a new timestamp is generated each time a record is created or updated.
+        updated_at = Column(TIMESTAMP(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), server_default=func.now(), nullable=False)
+
+        
+        users = relationship("User", back_populates="role", foreign_keys=[User.role_id])
+        role_permissions = relationship("RolePermission", back_populates="role")
+
+class Permission(Base):
+     """Permission model for defining permissions"""
+     __tablename__ = "permissions"
+
+     id = Column(Integer, primary_key=True, index=True)
+     uid =Column(UUID(as_uuid=True), unique=True, default=uuid.uuid4, nullable=False, index=True)
+     name = Column(String, unique=True, index=True)
+     created_at = Column(TIMESTAMP(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now(), nullable=False) # timezone = True ensures that the column is timezone-aware. # lambda function, ensures that a new timestamp is generated each time a record is created or updated.
+     updated_at = Column(TIMESTAMP(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), server_default=func.now(), nullable=False)
+
+     role_permissions = relationship("RolePermission", back_populates="permission")
+
+class RolePermission(Base):
+     """Association table for roles and permissions"""
+     __tablename__ = "role_permissions"
+
+     id = Column(Integer, primary_key=True, index=True)
+     role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
+     permission_id = Column(Integer, ForeignKey("permissions.id"), nullable=False)
+     created_at = Column(TIMESTAMP(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now(), nullable=False) # timezone = True ensures that the column is timezone-aware. # lambda function, ensures that a new timestamp is generated each time a record is created or updated.
+     updated_at = Column(TIMESTAMP(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), server_default=func.now(), nullable=False)
+
+     role = relationship("Role", back_populates="role_permissions")
+     permission = relationship("Permission", back_populates="role_permissions")
+
+
+
+
+
+
+
 
 
 def init_db():

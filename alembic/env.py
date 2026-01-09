@@ -4,14 +4,18 @@ from sqlalchemy import pool
 from alembic import context
 import sys
 from pathlib import Path
+import os
+from dotenv import load_dotenv
+load_dotenv()
 
 # Add your project root to the path
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 # Import your models and config - CORRECTED PATH
 from app.core.config import DATABASE_URL
-from app.models.database import Base, Company, Ticket
-
+# from app.models.database import Base, Company, Ticket
+import app.models  
+from app.models.database import Base
 # this is the Alembic Config object
 config = context.config
 
